@@ -1,0 +1,8 @@
+data/
+data/*
+checkpoints/
+logs/
+__pycache__/
+*.py[cod]
+*.ckpt
+tokenizer_*.json
