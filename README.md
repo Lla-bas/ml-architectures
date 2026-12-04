@@ -16,4 +16,3 @@ Each architecture lives in its own directory alongside its reference paper and d
 | **Transformer** (2017) | Neural Machine Translation (`en` → `it`) | Opus Books | [Transformer/README.md](Transformer/README.md) |
 
 ---
-*Transformer implementation inspired by [Umar Jamil](https://github.com/hkproj/pytorch-transformer).*

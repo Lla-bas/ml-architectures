@@ -13,4 +13,4 @@ python -m Transformer.main infer
 Hyperparameters in [config.py](config.py).
 
 ---
-*Inspired by [Umar Jamil's PyTorch Transformer tutorial](https://github.com/hkproj/pytorch-transformer).*
+*Partly inspired by [Umar Jamil's PyTorch Transformer tutorial](https://github.com/hkproj/pytorch-transformer).*
