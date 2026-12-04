@@ -44,11 +44,13 @@ def get_tokenizer(
 		trainer = BpeTrainer(
 			special_tokens=["[UNK]", "[PAD]", "[SOS]", "[EOS]"], min_frequency=2
 		)
+
 		tokenizer.train_from_iterator(
 			get_all_sentences(dataset, language), trainer=trainer
 		)
-		tokenizer.save(str(tokenizer_path))
 		
+		tokenizer.save(str(tokenizer_path))
+
 	else:
 		print(f"Loading tokenizer from file: {tokenizer_path}...")
 		tokenizer = Tokenizer.from_file(str(tokenizer_path))

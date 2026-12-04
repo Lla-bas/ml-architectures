@@ -5,11 +5,13 @@ import torch
 import torch.nn as nn
 
 class InputEmbeddings(nn.Module):
+
 	""" 
-		Converts token IDs into dense vectors of size d_model
-		and scales the resulting embeddings so they are not
-		too small when added to the positional encodings.
+	Converts token IDs into dense vectors of size d_model
+	and scales the resulting embeddings so they are not
+	too small when added to the positional encodings.
 	"""
+
 	def __init__(self, d_model: int, vocab_size: int) -> None:
 		super().__init__()
 		self.d_model = d_model
@@ -20,12 +22,15 @@ class InputEmbeddings(nn.Module):
 		return self.embedding(x) * math.sqrt(self.d_model)
 
 
+
 class PositionalEncoding(nn.Module):
+
 	""" 
-		1. Computes a unlearned positional encoding matrix using sine and cosine functions.
-		2. Adds the positional encodings to the input embeddings.
-		3. Applies dropout to the sum.
+	1. Computes a unlearned positional encoding matrix using sine and cosine functions.
+	2. Adds the positional encodings to the input embeddings.
+	3. Applies dropout to the sum.
 	"""
+
 	pe: torch.Tensor
 
 	def __init__(self, d_model: int, seq_len: int, dropout: float) -> None:
@@ -62,17 +67,20 @@ class PositionalEncoding(nn.Module):
 		return x
 
 
-class MultiHeadAttentionBlock(nn.Module):
-	""" 
-		1. Projects inputs into Q, K, V vectors.
-		2. Splits them among h heads.
-		3. Computes scaled dot-product attention in parallel.
-		4. Concatenates the heads and projects the result.
 
-		Used in both encoder and decoder.
-		Decoder has additional cross attention block that takes encoder output as K and V.
-		Decoder uses a causal mask to prevent attending to future tokens.
+class MultiHeadAttentionBlock(nn.Module):
+
+	""" 
+	1. Projects inputs into Q, K, V vectors.
+	2. Splits them among h heads.
+	3. Computes scaled dot-product attention in parallel.
+	4. Concatenates the heads and projects the result.
+
+	Used in both encoder and decoder.
+	Decoder has additional cross attention block that takes encoder output as K and V.
+	Decoder uses a causal mask to prevent attending to future tokens.
 	"""
+
 	def __init__(self, d_model: int, h: int) -> None:
 		super().__init__()
 		self.d_model = d_model
@@ -158,15 +166,16 @@ class MultiHeadAttentionBlock(nn.Module):
 		return self.w_o(x)
 
 class FeedForwardBlock(nn.Module):
-	"""
-		1. Applies a linear transformation to increase the embedding dimension from d_model to d_ff.
-		2. Applies a ReLU for non-linearity.
-		3. Applies a second linear transformation to reduce the embedding dimension back to d_model.
-
-		Essentially a two-layer MLP applied to each token independently after attention.
-		It contains the majority of the model's parameters, scaling with d_ff.
 
 	"""
+	1. Applies a linear transformation to increase the embedding dimension from d_model to d_ff.
+	2. Applies a ReLU for non-linearity.
+	3. Applies a second linear transformation to reduce the embedding dimension back to d_model.
+
+	Essentially a two-layer MLP applied to each token independently after attention.
+	It contains the majority of the model's parameters, scaling with d_ff.
+	"""
+
 	def __init__(self, d_model: int, d_ff: int) -> None:
 		super().__init__()
 		self.linear_1 = nn.Linear(d_model, d_ff)  # W1 + B1
@@ -176,12 +185,16 @@ class FeedForwardBlock(nn.Module):
 		# (Batch, Seq_len, d_model) --> (Batch, Seq_len, d_ff) --> (Batch, Seq_len, d_model)
 		return self.linear_2(torch.relu(self.linear_1(x)))
 
+
+
 class EncoderBlock(nn.Module):
+
 	"""
-		1. Applies multi-head self-attention to the input.
-		2. Applies a feed-forward network to the output of the attention.
-		3. Each sub-layer has a residual connection followed by layer normalization.
+	1. Applies multi-head self-attention to the input.
+	2. Applies a feed-forward network to the output of the attention.
+	3. Each sub-layer has a residual connection followed by layer normalization.
 	"""
+
 	def __init__(
 		self,
 		d_model: int,
@@ -208,13 +221,16 @@ class EncoderBlock(nn.Module):
 		return x
 
 
+
 class DecoderBlock(nn.Module):
+
 	"""
-		1. Applies MASKED multi-head self-attention to the input.
-		2. Applies multi-head cross-attention using Q and taking K and V from the encoder output.
-		3. Applies a feed-forward network to the output of the cross-attention.
-		*. Each sub-layer has a residual connection followed by layer normalization.
+	1. Applies MASKED multi-head self-attention to the input.
+	2. Applies multi-head cross-attention using Q and taking K and V from the encoder output.
+	3. Applies a feed-forward network to the output of the cross-attention.
+	*. Each sub-layer has a residual connection followed by layer normalization.
 	"""
+
 	def __init__(
 		self,
 		d_model: int,
@@ -254,7 +270,9 @@ class DecoderBlock(nn.Module):
 		return x
 
 
+
 class Transformer(nn.Module):
+
 	"""
 		1. Applies a stack of N encoder blocks to the source input.
 		2. Applies a stack of N decoder blocks to the target input, using the encoder output for cross-attention.
@@ -266,6 +284,7 @@ class Transformer(nn.Module):
 
 		During inference, the target sequence is generated sequentially, one token at a time.
 	"""
+
 	def __init__(
 		self,
 		encoder_layers: nn.ModuleList,
@@ -318,10 +337,10 @@ def build_transformer(
 ) -> Transformer:
 
 	"""
-		Builds a Transformer model with the specified hyperparameters.
-		Expects `d_model` to be divisible by `h`.
+	Builds a Transformer model with the specified hyperparameters.
+	Expects `d_model` to be divisible by `h`.
 
-		Applies Xavier uniform initialization.
+	Applies Xavier uniform initialization.
 	"""
 	
 	src_embed = InputEmbeddings(d_model, src_vocab_size)
@@ -377,6 +396,7 @@ def get_model(
 	vocab_size_src: int,
 	vocab_size_tgt: int
 ) -> Transformer:
+	
 	"""
 	Instantiate a Transformer model using hyperparameters from `config`.
 
@@ -384,6 +404,7 @@ def get_model(
 	for `num_layers` (default 6), `num_heads` (default 8), `dropout_rate`
 	(default 0.1), and `d_ff` (default 2048).
 	"""
+	
 	return build_transformer(
 		src_vocab_size=vocab_size_src,
 		tgt_vocab_size=vocab_size_tgt,

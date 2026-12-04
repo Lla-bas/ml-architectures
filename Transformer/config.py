@@ -2,7 +2,8 @@ from typing import Any
 
 
 def get_config() -> dict[str, Any]:
-	"""Return training, model, and path hyperparameters.
+	"""
+	Get training, model, and path hyperparameters.
 
 	- lang_src: source language code (e.g., "en")
 	- lang_tgt: target language code (e.g., "it")
@@ -23,7 +24,6 @@ def get_config() -> dict[str, Any]:
 	- log_dir
 	- experiment_name
 	- checkpoint_dir
-
 	"""
 
 	# Original config (75.2M)
