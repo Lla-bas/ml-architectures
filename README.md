@@ -1,7 +1,7 @@
 # Architectures
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch Lightning](https://img.shields.io/badge/PyTorch_Lightning-2.6-purple.svg)](https://lightning.ai/)
-[![ROCm](https://img.shields.io/badge/ROCm-gfx1200-red.svg)](https://rocm.docs.amd.com/)
+[![ROCm](https://img.shields.io/badge/ROCm-gfx1201-red.svg)](https://rocm.docs.amd.com/)
 
 Implementations of deep learning architectures for educational purposes, built with PyTorch and PyTorch Lightning on AMD ROCm.
 
