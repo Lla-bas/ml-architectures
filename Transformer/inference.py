@@ -5,6 +5,7 @@ from tokenizers import Tokenizer
 
 from .config import get_config
 from .dataset import _get_special_token_ids
+from .tokenizer import load_tokenizer
 from .train import LitTransformer
 
 
@@ -32,8 +33,7 @@ def get_best_checkpoint(checkpoint_dir: Path) -> Path:
 def translate(
 	model: LitTransformer,
 	text: str,
-	tokenizer_src: Tokenizer,
-	tokenizer_tgt: Tokenizer,
+	tokenizer: Tokenizer,
 	device: torch.device,
 ) -> str:
 
@@ -47,10 +47,10 @@ def translate(
 	"""
 
 	seq_len = int(model.config["seq_len"])
-	sos_id, eos_id, pad_id = _get_special_token_ids(tokenizer_src)
+	sos_id, eos_id, pad_id = _get_special_token_ids(tokenizer)
 
 	# Encode and reserve 2 positions for [SOS] and [EOS]
-	tokens = tokenizer_src.encode(text).ids[: seq_len - 2]
+	tokens = tokenizer.encode(text).ids[: seq_len - 2]
 
 	# Build batch-of-1 encoder input: (1, src_len)
 	encoder_input = torch.tensor(
@@ -64,13 +64,13 @@ def translate(
 
 	# Generate target token IDs and decode back to a string
 	pred_ids = model.greedy_decode(encoder_input, encoder_mask, max_len=seq_len)
-	return tokenizer_tgt.decode(pred_ids.detach().cpu().tolist())
+	return tokenizer.decode(pred_ids.detach().cpu().tolist())
 
 
 def infer() -> None:
 
 	"""
-	1. Loads the best saved checkpoint and source/target tokenizers.
+	1. Loads the best saved checkpoint and shared bilingual tokenizer.
 	2. Runs interactive CLI translating user input sentences.
 	"""
 
@@ -78,22 +78,16 @@ def infer() -> None:
 	checkpoint = get_best_checkpoint(Path(cfg["checkpoint_dir"]))
 	print(f"Loading checkpoint: {checkpoint}")
 
-	# Load the saved source and target BPE tokenizers
-	tokenizer_src = Tokenizer.from_file(
-		str(Path(cfg["tokenizer_file"].format(cfg["lang_src"])))
-	)
-	tokenizer_tgt = Tokenizer.from_file(
-		str(Path(cfg["tokenizer_file"].format(cfg["lang_tgt"])))
-	)
+	# Load the saved shared BPE tokenizer
+	tokenizer = load_tokenizer(cfg)
 
 	# Load Lightning checkpoint weights
 	device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-	
+
 	model = (
 		LitTransformer.load_from_checkpoint(
 			checkpoint,
-			tokenizer_src=tokenizer_src,
-			tokenizer_tgt=tokenizer_tgt,
+			tokenizer=tokenizer,
 			map_location=device,
 		)
 		.to(device)
@@ -116,7 +110,7 @@ def infer() -> None:
 		if text.lower() in {"quit", "exit", "q"}:
 			break
 
-		translation = translate(model, text, tokenizer_src, tokenizer_tgt, device)
+		translation = translate(model, text, tokenizer, device)
 		print(f"-> {translation}")
 
 

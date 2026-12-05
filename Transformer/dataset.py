@@ -36,7 +36,7 @@ def _get_special_token_ids(tokenizer: Tokenizer):
 	return sos_id, eos_id, pad_id
 
 
-def collate_batch(batch, src_pad_id: int, tgt_pad_id: int, full_causal_mask):
+def collate_batch(batch, pad_id: int, full_causal_mask):
 
 	"""
 	1. Pads each tensor up to the longest sequence in the current batch (dynamic padding).
@@ -48,23 +48,23 @@ def collate_batch(batch, src_pad_id: int, tgt_pad_id: int, full_causal_mask):
 	encoder_input = pad_sequence(
 		[item["encoder_input"] for item in batch],
 		batch_first=True,
-		padding_value=src_pad_id,
+		padding_value=pad_id,
 	)
 	decoder_input = pad_sequence(
 		[item["decoder_input"] for item in batch],
 		batch_first=True,
-		padding_value=tgt_pad_id,
+		padding_value=pad_id,
 	)
 	label = pad_sequence(
 		[item["label"] for item in batch],
 		batch_first=True,
-		padding_value=tgt_pad_id,
+		padding_value=pad_id,
 	)
 
 	# Build attention masks
 	tgt_len = decoder_input.size(1)
-	encoder_mask = (encoder_input != src_pad_id).unsqueeze(1).unsqueeze(1).int()
-	decoder_mask = (decoder_input != tgt_pad_id).unsqueeze(1).unsqueeze(1).int() & (
+	encoder_mask = (encoder_input != pad_id).unsqueeze(1).unsqueeze(1).int()
+	decoder_mask = (decoder_input != pad_id).unsqueeze(1).unsqueeze(1).int() & (
 		full_causal_mask[:, :tgt_len, :tgt_len]
 	)
 
@@ -82,46 +82,48 @@ def collate_batch(batch, src_pad_id: int, tgt_pad_id: int, full_causal_mask):
 def get_dataset(config: dict):
 
 	"""
-	1. Downloads opus_books dataset.
-	2. Splits the dataset into train and validation sets.
-	3. Builds tokenizers on the training split.
+	1. Downloads the configured translation dataset (default: Helsinki-NLP/opus-100).
+	2. Uses the built-in train/validation splits when available, or falls back to a seeded 90/10 split.
+	3. Builds a shared bilingual tokenizer on the training split.
 	4. Creates dataloaders for the train and validation sets.
-	5. Returns the dataloaders and tokenizers.
+	5. Returns the dataloaders and shared tokenizer.
 	"""
 
+	dataset_name = config.get("dataset_name", "Helsinki-NLP/opus-100")
 	lang_src = config["lang_src"]
 	lang_tgt = config["lang_tgt"]
-	dataset_raw = load_dataset(
-		"Helsinki-NLP/opus_books", f"{lang_src}-{lang_tgt}", split="train"
-	)
+	dataset_config = "-".join(sorted([lang_src, lang_tgt]))
+	dataset_raw = load_dataset(dataset_name, dataset_config)
 
-	# Keep  90/10 train/validation split
-	# Using the same random seed ensures reproducibility and
-	# avoids data leakage between resumed training runs due to different initializations.
-	train_size = int(0.9 * len(dataset_raw))
-	val_size = len(dataset_raw) - train_size
-	generator = torch.Generator().manual_seed(config.get("seed", 42))
-	train_dataset_raw, val_dataset_raw = random_split(
-		dataset_raw, [train_size, val_size], generator=generator
-	)
+	if "validation" in dataset_raw:
+		train_dataset_raw = dataset_raw["train"]
+		val_dataset_raw = dataset_raw["validation"]
+	else:
+		# Fallback 90/10 split for single-split datasets like opus_books.
+		# Fixed seed ensures reproducibility and avoids leakage on resumed runs.
+		full_train = dataset_raw["train"]
+		train_size = int(0.9 * len(full_train))
+		val_size = len(full_train) - train_size
+		generator = torch.Generator().manual_seed(config.get("seed", 42))
+		train_dataset_raw, val_dataset_raw = random_split(
+			full_train, [train_size, val_size], generator=generator
+		)
 
-	# Build tokenizers on the training split only
-	tokenizer_src = get_tokenizer(config, train_dataset_raw, lang_src)
-	tokenizer_tgt = get_tokenizer(config, train_dataset_raw, lang_tgt)
+	# Build shared bilingual tokenizer on the training split only
+	tokenizer = get_tokenizer(config, train_dataset_raw)
 
 	seq_len = config["seq_len"]
 	train_dataset = BilingualDataset(
-		train_dataset_raw, tokenizer_src, tokenizer_tgt, lang_src, lang_tgt, seq_len
+		train_dataset_raw, tokenizer, lang_src, lang_tgt, seq_len
 	)
 	val_dataset = BilingualDataset(
-		val_dataset_raw, tokenizer_src, tokenizer_tgt, lang_src, lang_tgt, seq_len
+		val_dataset_raw, tokenizer, lang_src, lang_tgt, seq_len
 	)
 
 	# Build dataloaders with dynamic padding and causal masks
 	collate_fn = partial(
 		collate_batch,
-		src_pad_id=train_dataset.src_pad_id,
-		tgt_pad_id=train_dataset.tgt_pad_id,
+		pad_id=train_dataset.pad_id,
 		full_causal_mask=causal_mask(seq_len),
 	)
 
@@ -145,40 +147,35 @@ def get_dataset(config: dict):
 		collate_fn=collate_fn,
 	)
 
-	return train_dataloader, val_dataloader, tokenizer_src, tokenizer_tgt
+	return train_dataloader, val_dataloader, tokenizer
 
 
 class BilingualDataset(Dataset):
 
 	"""
-	Wraps the raw dataset split and stores source and target tokenizers.
+	Wraps the raw dataset split and stores the shared bilingual tokenizer.
 	"""
 
 	def __init__(
 		self,
 		dataset,
-		tokenizer_src: Tokenizer,
-		tokenizer_tgt: Tokenizer,
+		tokenizer: Tokenizer,
 		src_lang: str,
 		tgt_lang: str,
 		seq_len: int,
 	):
 		super().__init__()
 		self.dataset = dataset
-		self.tokenizer_src = tokenizer_src
-		self.tokenizer_tgt = tokenizer_tgt
+		self.tokenizer = tokenizer
 		self.src_lang = src_lang
 		self.tgt_lang = tgt_lang
 		self.seq_len = seq_len
 
-		src_sos_id, src_eos_id, self.src_pad_id = _get_special_token_ids(tokenizer_src)
-		tgt_sos_id, tgt_eos_id, self.tgt_pad_id = _get_special_token_ids(tokenizer_tgt)
+		sos_id, eos_id, self.pad_id = _get_special_token_ids(tokenizer)
 
 		# Cache special tokens for __getitem__
-		self.src_sos_token = torch.tensor([src_sos_id], dtype=torch.int64)
-		self.src_eos_token = torch.tensor([src_eos_id], dtype=torch.int64)
-		self.tgt_sos_token = torch.tensor([tgt_sos_id], dtype=torch.int64)
-		self.tgt_eos_token = torch.tensor([tgt_eos_id], dtype=torch.int64)
+		self.sos_token = torch.tensor([sos_id], dtype=torch.int64)
+		self.eos_token = torch.tensor([eos_id], dtype=torch.int64)
 
 	def __len__(self):
 		return len(self.dataset)
@@ -186,9 +183,9 @@ class BilingualDataset(Dataset):
 	def __getitem__(self, index: int):
 
 		"""
-		Encodes each sentence pair and trucates them so after adding
+		Encodes each sentence pair and truncates them so after adding
 		special tokens, no pair exceeds `seq_len`.
-		
+
 		Returns a dict with encoder input, decoder input, label, and source/target text.
 		"""
 
@@ -198,27 +195,27 @@ class BilingualDataset(Dataset):
 		tgt_text = str(src_target_pair["translation"][self.tgt_lang])
 
 		# Encode and truncate the source and target sentences
-		enc_tokens = self.tokenizer_src.encode(src_text).ids[: self.seq_len - 2]
-		dec_tokens = self.tokenizer_tgt.encode(tgt_text).ids[: self.seq_len - 1]
+		enc_tokens = self.tokenizer.encode(src_text).ids[: self.seq_len - 2]
+		dec_tokens = self.tokenizer.encode(tgt_text).ids[: self.seq_len - 1]
 
 		# Add special tokens and convert to tensors
 		encoder_input = torch.cat(
 			[
-				self.src_sos_token,
+				self.sos_token,
 				torch.tensor(enc_tokens, dtype=torch.int64),
-				self.src_eos_token,
+				self.eos_token,
 			]
 		)
 		decoder_input = torch.cat(
 			[
-				self.tgt_sos_token,
+				self.sos_token,
 				torch.tensor(dec_tokens, dtype=torch.int64),
 			]
 		)
 		label = torch.cat(
 			[
 				torch.tensor(dec_tokens, dtype=torch.int64),
-				self.tgt_eos_token,
+				self.eos_token,
 			]
 		)
 

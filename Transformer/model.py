@@ -333,17 +333,26 @@ def build_transformer(
 	h: int = 8,
 	dropout: float = 0.1,
 	d_ff: int = 2048,
+	share_embeddings: bool = True,
 ) -> Transformer:
 
 	"""
 	Builds a Transformer model with the specified hyperparameters.
 	Expects `d_model` to be divisible by `h`.
 
-	Applies Xavier uniform initialization.
+	Ties target embeddings with the output projection (and source embeddings
+	when `share_embeddings=True`). Initializes linear weights with Xavier
+	uniform and embeddings with Normal(0, d_model ** -0.5).
 	"""
-	
+
 	src_embed = InputEmbeddings(d_model, src_vocab_size)
-	tgt_embed = InputEmbeddings(d_model, tgt_vocab_size)
+	if share_embeddings:
+		assert src_vocab_size == tgt_vocab_size, (
+			"Shared embeddings require src_vocab_size == tgt_vocab_size"
+		)
+		tgt_embed = src_embed
+	else:
+		tgt_embed = InputEmbeddings(d_model, tgt_vocab_size)
 
 	pos_encoding = PositionalEncoding(d_model, max(src_seq_len, tgt_seq_len), dropout)
 
@@ -382,10 +391,18 @@ def build_transformer(
 		proj,
 	)
 
-	# Weight initialization. Xavier uniform is a good default for tanh and relu.
-	for p in transformer.parameters():
-		if p.dim() > 1:
-			nn.init.xavier_uniform_(p)
+	# Weight initialization:
+	# - Xavier uniform for linear projection weights (skip `proj` since its weight is tied to embeddings).
+	# - Normal(0, d_model ** -0.5) for embeddings so scaling by sqrt(d_model) yields unit variance
+	#   at initialization, matching the scale of the sinusoidal positional encodings.
+	for module in transformer.modules():
+		if isinstance(module, nn.Linear):
+			if module is not proj:
+				nn.init.xavier_uniform_(module.weight)
+			if module.bias is not None:
+				nn.init.zeros_(module.bias)
+		elif isinstance(module, nn.Embedding):
+			nn.init.normal_(module.weight, mean=0.0, std=d_model**-0.5)
 
 	return transformer
 
@@ -393,17 +410,23 @@ def build_transformer(
 def get_model(
 	config: dict[str, Any],
 	vocab_size_src: int,
-	vocab_size_tgt: int
+	vocab_size_tgt: int | None = None,
 ) -> Transformer:
-	
+
 	"""
 	Instantiate a Transformer model using hyperparameters from `config`.
 
 	Expects `config` to contain `seq_len` and `d_model`, with optional overrides
 	for `num_layers` (default 6), `num_heads` (default 8), `dropout_rate`
-	(default 0.1), and `d_ff` (default 2048).
+	(default 0.1), `d_ff` (default 2048), and `share_embeddings` (default True
+	when source and target vocab sizes match).
 	"""
-	
+
+	if vocab_size_tgt is None:
+		vocab_size_tgt = vocab_size_src
+
+	share_embeddings = config.get("share_embeddings", vocab_size_src == vocab_size_tgt)
+
 	return build_transformer(
 		src_vocab_size=vocab_size_src,
 		tgt_vocab_size=vocab_size_tgt,
@@ -414,4 +437,5 @@ def get_model(
 		h=config.get("num_heads", 8),
 		dropout=config.get("dropout_rate", 0.1),
 		d_ff=config.get("d_ff", 2048),
+		share_embeddings=share_embeddings,
 	)

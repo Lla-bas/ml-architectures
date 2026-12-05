@@ -1,6 +1,6 @@
 # Transformer
 
-From-scratch encoder–decoder Transformer trained on `Helsinki-NLP/opus_books` (`en` → `it`) with PyTorch Lightning.
+From-scratch encoder–decoder Transformer trained on `Helsinki-NLP/opus-100` (`en` → `it`) with PyTorch Lightning.
 
 ```bash
 # Train
