@@ -3,6 +3,7 @@ from typing import Any
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 class InputEmbeddings(nn.Module):
 
@@ -99,39 +100,37 @@ class MultiHeadAttentionBlock(nn.Module):
 		# Output projection: mixes information across the concatenated heads
 		self.w_o = nn.Linear(d_model, d_model)
 
-		self.attention_scores: torch.Tensor | None = None
-
 	@staticmethod
 	def attention(
 		query: torch.Tensor,
 		key: torch.Tensor,
 		value: torch.Tensor,
 		mask: torch.Tensor | None,
-	) -> tuple[torch.Tensor, torch.Tensor]:
+	) -> torch.Tensor:
 
 		"""
-			1. Computes scaled dot-product attention.
-			2. Returns the weighted sum of values and the attention scores for visualization.
+		Computes scaled dot-product attention.
 		"""
-		d_k = query.shape[-1]
+		attn_mask = mask.bool() if mask is not None else None
+		return F.scaled_dot_product_attention(query, key, value, attn_mask=attn_mask)
 
-		# key.transpose(-2, -1): (B, h, S, d_k) -> (B, h, d_k, S)
-		# query @ key.T:         (B, h, S, d_k) @ (B, h, d_k, S) -> (B, h, S, S)
-		# Produces a token-to-token similarity grid for each head independently.
-		# Scale by sqrt(d_k) to prevent large dot products from pushing softmax into flat regions.
-		attention_scores = (query @ key.transpose(-2, -1)) / math.sqrt(d_k)
-
-		# Apply mask before softmax so masked positions become ~0 after exponentiation
-		if mask is not None:
-			attention_scores.masked_fill_(mask == 0, -1e9)
-
-		# Normalize along the last dim (keys) so each query token's weights sum to 1
-		attention_scores = attention_scores.softmax(dim=-1)
-
-		# (B, h, S, S) @ (B, h, S, d_k) -> (B, h, S, d_k)
-		# Weighted sum of value vectors using the attention probabilities
-		# attention_scores is returned for visualization purposes
-		return (attention_scores @ value), attention_scores
+		# --- Manual reference implementation ---
+		# d_k = query.shape[-1]
+		#
+		# # key.transpose(-2, -1): (B, h, S, d_k) -> (B, h, d_k, S)
+		# # query @ key.T:         (B, h, S, d_k) @ (B, h, d_k, S) -> (B, h, S, S)
+		# # Scale by sqrt(d_k) to prevent large dot products from pushing softmax into flat regions.
+		# attention_scores = (query @ key.transpose(-2, -1)) / math.sqrt(d_k)
+		#
+		# # Apply mask before softmax so masked positions become ~0 after exponentiation
+		# if mask is not None:
+		# 	attention_scores = attention_scores.masked_fill(mask == 0, -1e9)
+		#
+		# # Normalize along the last dim (keys) so each query token's weights sum to 1
+		# attention_scores = attention_scores.softmax(dim=-1)
+		#
+		# # (B, h, S, S) @ (B, h, S, d_k) -> (B, h, S, d_k)
+		# return attention_scores @ value
 
 	def forward(
 		self,
@@ -154,7 +153,7 @@ class MultiHeadAttentionBlock(nn.Module):
 		value = value.view(value.shape[0], value.shape[1], self.h, self.d_k).transpose(1, 2)
 
 		# Run scaled dot-product attention in parallel across all heads: (B, h, S, d_k)
-		x, self.attention_scores = MultiHeadAttentionBlock.attention(query, key, value, mask)
+		x = MultiHeadAttentionBlock.attention(query, key, value, mask)
 
 		# Recombine heads:
 		# 1. transpose(1, 2): (B, h, S, d_k) -> (B, S, h, d_k)  (group all head outputs per token)
