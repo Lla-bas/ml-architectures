@@ -8,6 +8,22 @@ from tokenizers.pre_tokenizers import ByteLevel
 from tokenizers.trainers import BpeTrainer
 
 
+def get_special_token_ids(tokenizer: Tokenizer) -> tuple[int, int, int]:
+
+	"""
+	Extract the integer IDs for [SOS], [EOS], and [PAD] tokens.
+	"""
+
+	sos_id = tokenizer.token_to_id("[SOS]")
+	eos_id = tokenizer.token_to_id("[EOS]")
+	pad_id = tokenizer.token_to_id("[PAD]")
+
+	if sos_id is None or eos_id is None or pad_id is None:
+		raise ValueError("Tokenizer is missing required special tokens: [SOS], [EOS], [PAD]")
+
+	return sos_id, eos_id, pad_id
+
+
 def get_tokenizer_path(config: dict[str, Any]) -> Path:
 
 	"""

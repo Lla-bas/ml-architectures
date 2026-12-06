@@ -6,7 +6,7 @@ from tokenizers import Tokenizer
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset, random_split
 
-from .tokenizer import get_tokenizer
+from .tokenizer import get_special_token_ids, get_tokenizer
 
 
 def causal_mask(size: int):
@@ -18,22 +18,6 @@ def causal_mask(size: int):
 
 	mask = torch.triu(torch.ones((1, size, size), dtype=torch.int64), diagonal=1)
 	return (mask == 0).int()
-
-
-def _get_special_token_ids(tokenizer: Tokenizer):
-
-	"""
-	Extracts the integer IDs for SOS, EOS, PAD tokens.
-	"""
-
-	sos_id = tokenizer.token_to_id("[SOS]")
-	eos_id = tokenizer.token_to_id("[EOS]")
-	pad_id = tokenizer.token_to_id("[PAD]")
-
-	if sos_id is None or eos_id is None or pad_id is None:
-		raise ValueError("Tokenizer is missing required special tokens: [SOS], [EOS], [PAD]")
-	
-	return sos_id, eos_id, pad_id
 
 
 def collate_batch(batch, pad_id: int, full_causal_mask):
@@ -171,7 +155,7 @@ class BilingualDataset(Dataset):
 		self.tgt_lang = tgt_lang
 		self.seq_len = seq_len
 
-		sos_id, eos_id, self.pad_id = _get_special_token_ids(tokenizer)
+		sos_id, eos_id, self.pad_id = get_special_token_ids(tokenizer)
 
 		# Cache special tokens for __getitem__
 		self.sos_token = torch.tensor([sos_id], dtype=torch.int64)

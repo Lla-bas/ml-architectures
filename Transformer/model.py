@@ -190,8 +190,8 @@ class EncoderBlock(nn.Module):
 
 	"""
 	1. Applies multi-head self-attention to the input.
-	2. Applies a feed-forward network to the output of the attention.
-	3. Each sub-layer has a residual connection followed by layer normalization.
+	2. Applies a feed-forward network to the output of attention.
+	3. Each sub-layer has a residual connection with dropout.
 	"""
 
 	def __init__(
@@ -205,18 +205,19 @@ class EncoderBlock(nn.Module):
 		self.self_attention_block = self_attention_block
 		self.feed_forward_block = feed_forward_block
 
-		# Residual connections
+		# Pre-LN residual sublayers
 		self.norm1 = nn.LayerNorm(d_model, eps=1e-6)
 		self.norm2 = nn.LayerNorm(d_model, eps=1e-6)
 		self.dropout = nn.Dropout(dropout)
 
 	def forward(self, x: torch.Tensor, src_mask: torch.Tensor) -> torch.Tensor:
 
-		# Self-Attention + Residual + LayerNorm (Post-LN)
-		x = self.norm1(x + self.dropout(self.self_attention_block(x, x, x, src_mask)))
+		# Pre-LN Self-Attention + Residual
+		norm_x = self.norm1(x)
+		x = x + self.dropout(self.self_attention_block(norm_x, norm_x, norm_x, src_mask))
 
-		# Feed-Forward + Residual + LayerNorm (Post-LN)
-		x = self.norm2(x + self.dropout(self.feed_forward_block(x)))
+		# Pre-LN Feed-Forward + Residual
+		x = x + self.dropout(self.feed_forward_block(self.norm2(x)))
 		return x
 
 
@@ -226,8 +227,8 @@ class DecoderBlock(nn.Module):
 	"""
 	1. Applies MASKED multi-head self-attention to the input.
 	2. Applies multi-head cross-attention using Q and taking K and V from the encoder output.
-	3. Applies a feed-forward network to the output of the cross-attention.
-	*. Each sub-layer has a residual connection followed by layer normalization.
+	3. Applies a feed-forward network to the output of cross-attention.
+	*. Each sub-layer has a residual connection with dropout.
 	"""
 
 	def __init__(
@@ -243,7 +244,7 @@ class DecoderBlock(nn.Module):
 		self.cross_attention_block = cross_attention_block
 		self.feed_forward_block = feed_forward_block
 
-		# Residual connections
+		# Pre-LN residual sublayers
 		self.norm1 = nn.LayerNorm(d_model, eps=1e-6)
 		self.norm2 = nn.LayerNorm(d_model, eps=1e-6)
 		self.norm3 = nn.LayerNorm(d_model, eps=1e-6)
@@ -257,15 +258,17 @@ class DecoderBlock(nn.Module):
 		tgt_mask: torch.Tensor,
 	) -> torch.Tensor:
 
-		# Self-Attention + Residual + LayerNorm 
-		x = self.norm1(x + self.dropout(self.self_attention_block(x, x, x, tgt_mask)))
+		# Pre-LN Self-Attention + Residual
+		norm_x = self.norm1(x)
+		x = x + self.dropout(self.self_attention_block(norm_x, norm_x, norm_x, tgt_mask))
 
-		# Cross-Attention + Residual + LayerNorm
-		x = self.norm2(x + self.dropout(self.cross_attention_block(x, encoder_output, encoder_output, src_mask))
+		# Pre-LN Cross-Attention + Residual
+		x = x + self.dropout(
+			self.cross_attention_block(self.norm2(x), encoder_output, encoder_output, src_mask)
 		)
 
-		# Feed-Forward + Residual + LayerNorm
-		x = self.norm3(x + self.dropout(self.feed_forward_block(x)))
+		# Pre-LN Feed-Forward + Residual
+		x = x + self.dropout(self.feed_forward_block(self.norm3(x)))
 		return x
 
 
@@ -273,12 +276,12 @@ class DecoderBlock(nn.Module):
 class Transformer(nn.Module):
 
 	"""
-		1. Applies a stack of N encoder blocks to the source input.
-		2. Applies a stack of N decoder blocks to the target input, using the encoder output for cross-attention.
+		1. Applies a stack of N encoder blocks + final LayerNorm to the source input.
+		2. Applies a stack of N decoder blocks + final LayerNorm to the target input, using the encoder output for cross-attention.
 		3. Projects the decoder output to the target vocabulary size for token prediction.
 
-		Within each layers, all tokens in the sequence are processed in parallel.
-		However, the sequence representation still passes sequentialy through the
+		Within each layer, all tokens in the sequence are processed in parallel.
+		However, the sequence representation still passes sequentially through the
 		N + N layers.
 
 		During inference, the target sequence is generated sequentially, one token at a time.
@@ -288,6 +291,8 @@ class Transformer(nn.Module):
 		self,
 		encoder_layers: nn.ModuleList,
 		decoder_layers: nn.ModuleList,
+		encoder_norm: nn.LayerNorm,
+		decoder_norm: nn.LayerNorm,
 		src_embed: InputEmbeddings,
 		tgt_embed: InputEmbeddings,
 		pos_encoding: PositionalEncoding,
@@ -296,6 +301,8 @@ class Transformer(nn.Module):
 		super().__init__()
 		self.encoder_layers = encoder_layers
 		self.decoder_layers = decoder_layers
+		self.encoder_norm = encoder_norm
+		self.decoder_norm = decoder_norm
 		self.src_embed = src_embed
 		self.tgt_embed = tgt_embed
 		self.pos_encoding = pos_encoding
@@ -305,7 +312,7 @@ class Transformer(nn.Module):
 		src = self.pos_encoding(self.src_embed(src))
 		for layer in self.encoder_layers:
 			src = layer(src, src_mask)
-		return src
+		return self.encoder_norm(src)
 
 	def decode(
 		self,
@@ -317,7 +324,7 @@ class Transformer(nn.Module):
 		tgt = self.pos_encoding(self.tgt_embed(tgt))
 		for layer in self.decoder_layers:
 			tgt = layer(tgt, encoder_output, src_mask, tgt_mask)
-		return tgt
+		return self.decoder_norm(tgt)
 
 	def project(self, x: torch.Tensor) -> torch.Tensor:
 		return self.proj(x)
@@ -382,9 +389,14 @@ def build_transformer(
 	proj = nn.Linear(d_model, tgt_vocab_size)
 	proj.weight = tgt_embed.embedding.weight
 
+	encoder_norm = nn.LayerNorm(d_model, eps=1e-6)
+	decoder_norm = nn.LayerNorm(d_model, eps=1e-6)
+
 	transformer = Transformer(
 		nn.ModuleList(encoder_blocks),
 		nn.ModuleList(decoder_blocks),
+		encoder_norm,
+		decoder_norm,
 		src_embed,
 		tgt_embed,
 		pos_encoding,

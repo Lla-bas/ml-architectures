@@ -18,14 +18,17 @@ def get_config() -> dict[str, Any]:
 	- d_ff: feedforward dimension
 	- dropout_rate
 
-	- batch_size: micro-batch size per step
+	- batch_size
 	- accumulate_grad_batches: gradient accumulation steps (effective batch = batch_size * accumulate_grad_batches)
 	- num_workers
 	- num_epochs
 	- warmup_steps: linear warmup steps for the Noam LR schedule
 	- lr_scale: multiplicative factor for the Noam LR schedule
+	- weight_decay: AdamW weight decay
 	- gradient_clip_val: max gradient norm for clipping (None to disable)
 	- label_smoothing: cross-entropy label smoothing factor
+	- save_every_n_steps
+	- resume
 
 	- tokenizer_file: path template using {src}, {tgt}, and {vocab_size}
 	- log_dir
@@ -33,7 +36,7 @@ def get_config() -> dict[str, Any]:
 	- checkpoint_dir
 	"""
 
-	# Full Transformer Base config (~60.6M with shared 32k vocab)
+	# Full config (60.6M, shared 32k vocab, opus-100)
 	return {
 		"dataset_name": "Helsinki-NLP/opus-100",
 		"lang_src": "en",
@@ -51,16 +54,19 @@ def get_config() -> dict[str, Any]:
 		"num_workers": 4,
 		"num_epochs": 10,
 		"warmup_steps": 4000,
-		"lr_scale": 1.0,
+		"lr_scale": 0.5,
+		"weight_decay": 0.01,
 		"gradient_clip_val": 1.0,
 		"label_smoothing": 0.1,
+		"save_every_n_steps": 2000,
+		"resume": True,
 		"tokenizer_file": "Transformer/tokenizer_{src}_{tgt}_{vocab_size}.json",
 		"log_dir": "Transformer/logs",
 		"experiment_name": "transformer",
 		"checkpoint_dir": "Transformer/checkpoints",
 	}
 
-	# Reduced config (~9.4M with shared 8k vocab, suited for smaller datasets like opus_books)
+	# Reduced config (9.4M, shared 8k vocab, opus_books)
 	# return {
 	# 	"dataset_name": "Helsinki-NLP/opus_books",
 	# 	"lang_src": "en",
@@ -78,9 +84,12 @@ def get_config() -> dict[str, Any]:
 	# 	"num_workers": 4,
 	# 	"num_epochs": 20,
 	# 	"warmup_steps": 4000,
-	# 	"lr_scale": 1.0,
+	# 	"lr_scale": 0.5,
+	# 	"weight_decay": 0.01,
 	# 	"gradient_clip_val": 1.0,
 	# 	"label_smoothing": 0.1,
+	# 	"save_every_n_steps": 500,
+	# 	"resume": True,
 	# 	"tokenizer_file": "Transformer/tokenizer_{src}_{tgt}_{vocab_size}.json",
 	# 	"log_dir": "Transformer/logs",
 	# 	"experiment_name": "transformer",

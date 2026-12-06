@@ -3,31 +3,10 @@ from pathlib import Path
 import torch
 from tokenizers import Tokenizer
 
+from .checkpoint import get_best_checkpoint
 from .config import get_config
-from .dataset import _get_special_token_ids
-from .tokenizer import load_tokenizer
-from .train import LitTransformer
-
-
-def get_best_checkpoint(checkpoint_dir: Path) -> Path:
-
-	"""
-	Find the best model checkpoint in `checkpoint_dir`.
-	"""
-
-	candidates = sorted(
-		checkpoint_dir.glob("transformer-*.ckpt"),
-		key=lambda p: float(p.stem.rsplit("=", 1)[-1]),
-	)
-
-	if candidates:
-		return candidates[0]
-
-	last_ckpt = checkpoint_dir / "last.ckpt"
-	if last_ckpt.exists():
-		return last_ckpt
-
-	raise FileNotFoundError(f"No checkpoints found in {checkpoint_dir}")
+from .lightning_module import LitTransformer
+from .tokenizer import get_special_token_ids, load_tokenizer
 
 
 def translate(
@@ -47,7 +26,7 @@ def translate(
 	"""
 
 	seq_len = int(model.config["seq_len"])
-	sos_id, eos_id, pad_id = _get_special_token_ids(tokenizer)
+	sos_id, eos_id, pad_id = get_special_token_ids(tokenizer)
 
 	# Encode and reserve 2 positions for [SOS] and [EOS]
 	tokens = tokenizer.encode(text).ids[: seq_len - 2]
